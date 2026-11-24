@@ -13,6 +13,7 @@ const (
 	esdtPropertiesStartIndex    = 2
 	minTopicsPropertiesAndRoles = 4
 	upgradePropertiesEvent      = "upgradeProperties"
+	esdtModuleAccount           = "erd1qqqqqqqqqqqqqqqpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzllls8a5w6u"
 )
 
 type esdtPropertiesProc struct {
@@ -100,6 +101,14 @@ func (epp *esdtPropertiesProc) extractDataNFTCreateRoleTransfer(args *argsProces
 }
 
 func (epp *esdtPropertiesProc) extractTokenProperties(args *argsProcessEvent) argOutputProcessEvent {
+	addrBech := epp.pubKeyConverter.SilentEncode(args.logAddress, log)
+
+	if addrBech != esdtModuleAccount {
+		return argOutputProcessEvent{
+			processed: true,
+		}
+	}
+
 	topics := args.event.GetTopics()
 	properties := topics[esdtPropertiesStartIndex:]
 	// the properties are pairs of name and value: an event with a missing value is malformed and is ignored

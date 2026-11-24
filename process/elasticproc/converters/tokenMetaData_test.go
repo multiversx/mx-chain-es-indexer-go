@@ -1,8 +1,10 @@
 package converters
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -91,6 +93,22 @@ func TestPrepareTokenMetaData_AllKeywordValuesShouldFitInTheIndex(t *testing.T) 
 	require.Equal(t, 8, checkedValues)
 }
 
+func TestPrepareTokenMetaDataCapsDistinctURIs(t *testing.T) {
+	t.Parallel()
+
+	raw := bytes.Repeat([]byte("a"), data.MaxKeywordFieldLengthBeforeBase64Encoding)
+	uris := [][]byte{append(bytes.Clone(raw), 'b'), append(bytes.Clone(raw), 'c')}
+	want := [][]byte{raw}
+	for i := 0; i < maxIndexedNFTURIs; i++ {
+		uri := []byte(strconv.Itoa(i))
+		uris = append(uris, uri, uri)
+		want = append(want, uri)
+	}
+
+	result := PrepareTokenMetaData(&alteredAccount.TokenMetaData{URIs: uris})
+	require.Equal(t, want[:maxIndexedNFTURIs], result.URIs)
+}
+
 func TestPrepareNFTUpdateData(t *testing.T) {
 	t.Parallel()
 
@@ -111,7 +129,7 @@ func TestPrepareNFTUpdateData(t *testing.T) {
 	require.Equal(t, `{"update":{ "_index":"tokens","_id":"MYTKN-abcd-01"}}
 {"script": {"source": "if (ctx._source.containsKey('data')) {ctx._source.data.attributes = params.attributes;if (!params.metadata.isEmpty() ) {ctx._source.data.metadata = params.metadata} else {if (ctx._source.data.containsKey('metadata')) {ctx._source.data.remove('metadata')}}if (params.tags != null) {ctx._source.data.tags = params.tags} else {if (ctx._source.data.containsKey('tags')) {ctx._source.data.remove('tags')}}}","lang": "painless","params": {"attributes": "YWFhYQ==", "metadata": "", "tags": null}}, "upsert": {}}
 {"update":{ "_index":"tokens","_id":"TOKEN-1234-1a"}}
-{"script": {"source": "if (ctx._source.containsKey('data')) {if ((!ctx._source.data.containsKey('uris')) || (params.set)) {ctx._source.data.uris = params.uris;} else {int i;for ( i = 0; i < params.uris.length; i++) {boolean found = false;int j;for ( j = 0; j < ctx._source.data.uris.length; j++) {if ( params.uris.get(i) == ctx._source.data.uris.get(j) ) {found = true;break}}if ( !found ) {ctx._source.data.uris.add(params.uris.get(i))}}}ctx._source.data.nonEmptyURIs = true;}","lang": "painless","params": {"uris": ["dXJpMQ==","dXJpMg=="], "set":false}},"upsert": {}}
+{"script": {"source": "if (ctx._source.data != null) {Set uniqueURIs = new LinkedHashSet();if (!params.set && ctx._source.data.uris != null) {uniqueURIs.addAll(ctx._source.data.uris);}uniqueURIs.addAll(params.uris);List uris = new ArrayList();boolean nonEmptyURIs = false;for (String uri : uniqueURIs) {uris.add(uri);nonEmptyURIs = nonEmptyURIs || !uri.isEmpty();if (uris.size() == params.limit) {break;}}ctx._source.data.uris = uris;ctx._source.data.nonEmptyURIs = nonEmptyURIs;}","lang": "painless","params": {"uris": ["dXJpMQ==","dXJpMg=="], "set":false, "limit":256}},"upsert": {}}
 `, buffSlice.Buffers()[0].String())
 }
 

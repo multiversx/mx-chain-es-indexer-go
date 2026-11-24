@@ -1,12 +1,14 @@
 package logsevents
 
 import (
+	"bytes"
 	"encoding/hex"
 	"math/big"
 	"strconv"
 	"testing"
 
 	"github.com/multiversx/mx-chain-core-go/core"
+	"github.com/multiversx/mx-chain-core-go/core/pubkeyConverter"
 	"github.com/multiversx/mx-chain-core-go/data/transaction"
 	"github.com/multiversx/mx-chain-es-indexer-go/mock"
 	"github.com/multiversx/mx-chain-es-indexer-go/process/elasticproc/tokeninfo"
@@ -71,10 +73,24 @@ func TestEsdtPropertiesProcTransferCreateRole(t *testing.T) {
 	require.Equal(t, expected, tokenRolesAndProperties.GetRoles())
 }
 
+func newBech32PubkeyConverterForTest(t *testing.T) core.PubkeyConverter {
+	conv, err := pubkeyConverter.NewBech32PubkeyConverter(32, "erd")
+	require.Nil(t, err)
+
+	return conv
+}
+
+func TestEsdtModuleAccountMatchesESDTSystemSCAddress(t *testing.T) {
+	t.Parallel()
+
+	conv := newBech32PubkeyConverterForTest(t)
+	require.Equal(t, esdtModuleAccount, conv.SilentEncode(core.ESDTSCAddress, log))
+}
+
 func TestEsdtPropertiesProcUpgradeProperties(t *testing.T) {
 	t.Parallel()
 
-	esdtPropProc := newEsdtPropertiesProcessor(&mock.PubkeyConverterMock{})
+	esdtPropProc := newEsdtPropertiesProcessor(newBech32PubkeyConverterForTest(t))
 
 	event := &transaction.Event{
 		Address:    []byte("addr"),
@@ -85,6 +101,7 @@ func TestEsdtPropertiesProcUpgradeProperties(t *testing.T) {
 	tokenRolesAndProperties := tokeninfo.NewTokenRolesAndProperties()
 	esdtPropProc.processEvent(&argsProcessEvent{
 		event:                   event,
+		logAddress:              core.ESDTSCAddress,
 		tokenRolesAndProperties: tokenRolesAndProperties,
 	})
 
@@ -103,7 +120,7 @@ func TestEsdtPropertiesProcUpgradeProperties(t *testing.T) {
 func TestEsdtPropertiesProcUpgradePropertiesMalformedEventShouldNotPanic(t *testing.T) {
 	t.Parallel()
 
-	esdtPropProc := newEsdtPropertiesProcessor(&mock.PubkeyConverterMock{})
+	esdtPropProc := newEsdtPropertiesProcessor(newBech32PubkeyConverterForTest(t))
 
 	// the properties should be pairs of name and value: the last property of these events has no value
 	malformedTopics := [][][]byte{
@@ -122,6 +139,7 @@ func TestEsdtPropertiesProcUpgradePropertiesMalformedEventShouldNotPanic(t *test
 		require.NotPanics(t, func() {
 			res := esdtPropProc.processEvent(&argsProcessEvent{
 				event:                   event,
+				logAddress:              core.ESDTSCAddress,
 				tokenRolesAndProperties: tokenRolesAndProperties,
 			})
 			require.True(t, res.processed)
@@ -130,6 +148,31 @@ func TestEsdtPropertiesProcUpgradePropertiesMalformedEventShouldNotPanic(t *test
 		// nothing is taken from a malformed event
 		require.Empty(t, tokenRolesAndProperties.GetAllTokensWithProperties())
 	}
+}
+
+func TestEsdtPropertiesProcUpgradePropertiesFromUserContractShouldBeIgnored(t *testing.T) {
+	t.Parallel()
+
+	esdtPropProc := newEsdtPropertiesProcessor(newBech32PubkeyConverterForTest(t))
+
+	// a user contract can emit an event with the upgradeProperties identifier, but the transaction
+	// that carries the log is addressed to that contract, not to the ESDT system smart contract
+	contractAddr := bytes.Repeat([]byte{0x11}, 32)
+	event := &transaction.Event{
+		Address:    contractAddr,
+		Identifier: []byte(upgradePropertiesEvent),
+		Topics:     [][]byte{[]byte("MYTOKEN-abcd"), big.NewInt(0).Bytes(), []byte("canMint"), []byte("true")},
+	}
+
+	tokenRolesAndProperties := tokeninfo.NewTokenRolesAndProperties()
+	res := esdtPropProc.processEvent(&argsProcessEvent{
+		event:                   event,
+		logAddress:              contractAddr,
+		tokenRolesAndProperties: tokenRolesAndProperties,
+	})
+
+	require.True(t, res.processed)
+	require.Empty(t, tokenRolesAndProperties.GetAllTokensWithProperties())
 }
 
 func TestCheckRolesBytes(t *testing.T) {
