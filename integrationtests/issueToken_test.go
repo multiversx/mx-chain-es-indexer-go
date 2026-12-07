@@ -166,3 +166,87 @@ func TestIssueTokenAndTransferOwnership(t *testing.T) {
 	require.Nil(t, err)
 	require.JSONEq(t, readExpectedResult("./testdata/issueToken/token-semi-after-un-pause.json"), string(genericResponse.Docs[0].Source))
 }
+
+func TestIssueTokenAndTransferOwnershipMoreTimesInTheSameBlock(t *testing.T) {
+	setLogLevelDebug()
+
+	esClient, err := createESClient(esURL)
+	require.Nil(t, err)
+
+	esProc, err := CreateElasticProcessor(esClient)
+	require.Nil(t, err)
+
+	body := &dataBlock.Body{}
+	header := &dataBlock.Header{
+		Round:     50,
+		TimeStamp: 5040,
+		ShardID:   core.MetachainShardId,
+	}
+
+	address1 := "erd1v7e552pz9py4hv6raan0c4jflez3e6csdmzcgrncg0qrnk4tywvsqx0h5j"
+	address2 := "erd1acjlnuhkd8773sqhmw85r0ur4lcyuqgm0n69h9ttxh0gwxtuuzxq4lckh6"
+	pool := &outport.TransactionPool{
+		Logs: []*transaction.LogData{
+			{
+				TxHash: hex.EncodeToString([]byte("h1")),
+				Log: &transaction.Log{
+					Address: decodeAddress(address1),
+					Events: []*transaction.Event{
+						{
+							Address:    decodeAddress(address1),
+							Identifier: []byte("issueSemiFungible"),
+							Topics:     [][]byte{[]byte("OWNR-abcd"), []byte("owner-token"), []byte("OWNR"), []byte(core.SemiFungibleESDT), big.NewInt(18).Bytes()},
+						},
+						nil,
+					},
+				},
+			},
+		},
+	}
+
+	err = esProc.SaveTransactions(createOutportBlockWithHeader(body, header, pool, nil, testNumOfShards))
+	require.Nil(t, err)
+
+	transferOwnershipLog := func(txHash string, currentOwner string, newOwner string) *transaction.LogData {
+		return &transaction.LogData{
+			TxHash: hex.EncodeToString([]byte(txHash)),
+			Log: &transaction.Log{
+				Address: decodeAddress(currentOwner),
+				Events: []*transaction.Event{
+					{
+						Address:    decodeAddress(currentOwner),
+						Identifier: []byte("transferOwnership"),
+						Topics:     [][]byte{[]byte("OWNR-abcd"), []byte("owner-token"), []byte("OWNR"), []byte(core.SemiFungibleESDT), decodeAddress(newOwner)},
+					},
+				},
+			},
+		}
+	}
+
+	// the ownership is transferred address1 -> address2 -> address1 -> address2 in the same block,
+	// so all the new entries in the owners history have the same timestamp
+	pool = &outport.TransactionPool{
+		Logs: []*transaction.LogData{
+			transferOwnershipLog("h2", address1, address2),
+			transferOwnershipLog("h3", address2, address1),
+			transferOwnershipLog("h4", address1, address2),
+		},
+	}
+
+	header.TimeStamp = 10000
+	ids := []string{"OWNR-abcd"}
+	genericResponse := &GenericResponse{}
+	// index the same block twice: every transfer should be kept exactly once in the owners history
+	for i := 0; i < 2; i++ {
+		err = esProc.SaveTransactions(createOutportBlockWithHeader(body, header, pool, nil, testNumOfShards))
+		require.Nil(t, err)
+
+		err = esClient.DoMultiGet(context.Background(), ids, indexerdata.TokensIndex, true, genericResponse)
+		require.Nil(t, err)
+		require.JSONEq(t, readExpectedResult("./testdata/issueToken/token-after-more-transfer-ownership-same-block.json"), string(genericResponse.Docs[0].Source))
+
+		err = esClient.DoMultiGet(context.Background(), ids, indexerdata.ESDTsIndex, true, genericResponse)
+		require.Nil(t, err)
+		require.JSONEq(t, readExpectedResult("./testdata/issueToken/token-after-more-transfer-ownership-same-block.json"), string(genericResponse.Docs[0].Source))
+	}
+}

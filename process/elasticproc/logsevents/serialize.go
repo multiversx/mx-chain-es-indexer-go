@@ -276,13 +276,15 @@ func serializeTokenTransferOwnership(tokenData *data.TokenInfo, index string) ([
 		return nil, nil, err
 	}
 
-	// the owner data has no transaction hash, so an entry is identified by address and timestamp:
-	// if the same block is indexed more than once the entry is kept only once
+	// the script has to give the same result if the same block is indexed more than once, so an entry is identified
+	// by the transaction hash and the new owner (the timestamp is not enough, because more ownership transfers of the same
+	// token can happen in the same block). An entry indexed before the transaction hash was stored has no transaction hash,
+	// so it is replaced if it has the same owner and timestamp
 	codeToExecute := `
 		if (!ctx._source.containsKey('ownersHistory') || ctx._source.ownersHistory == null) {
 			ctx._source.ownersHistory = [params.elem];
 		} else {
-			ctx._source.ownersHistory.removeIf(owner -> owner.address == params.elem.address && owner.timestamp == params.elem.timestamp && owner.timestampMs == params.elem.timestampMs);
+			ctx._source.ownersHistory.removeIf(owner -> owner.address == params.elem.address && ((params.elem.txHash != null && owner.txHash == params.elem.txHash) || (owner.txHash == null && owner.timestamp == params.elem.timestamp && owner.timestampMs == params.elem.timestampMs)));
 			ctx._source.ownersHistory.add(params.elem);
 		}
 		ctx._source.currentOwner = params.owner;

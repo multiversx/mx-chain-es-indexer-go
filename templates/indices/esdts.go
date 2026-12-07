@@ -52,6 +52,9 @@ var ESDTs = Object{
 						"address": Object{
 							"type": "keyword",
 						},
+						"txHash": Object{
+							"type": "keyword",
+						},
 					},
 				},
 				"paused": Object{

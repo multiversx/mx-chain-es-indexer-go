@@ -113,6 +113,7 @@ func TestSerializeTokens(t *testing.T) {
 		CurrentOwner: "abde123456",
 		OwnersHistory: []*data.OwnerData{
 			{
+				TxHash:    "6831",
 				Address:   "abde123456",
 				Timestamp: 60000,
 			},
@@ -129,7 +130,7 @@ func TestSerializeTokens(t *testing.T) {
 	expectedRes := `{ "update" : { "_index":"tokens", "_id" : "TKN-01234" } }
 {"script": {"source": "if (ctx._source.containsKey('roles')) {HashMap roles = ctx._source.roles;ctx._source = params.token;ctx._source.roles = roles}","lang": "painless","params": {"token": {"name":"TokenName","ticker":"TKN","token":"TKN-01234","issuer":"erd123","currentOwner":"erd123","numDecimals":0,"type":"SemiFungibleESDT","timestamp":50000,"ownersHistory":[{"address":"erd123","timestamp":50000}]}}},"upsert": {"name":"TokenName","ticker":"TKN","token":"TKN-01234","issuer":"erd123","currentOwner":"erd123","numDecimals":0,"type":"SemiFungibleESDT","timestamp":50000,"ownersHistory":[{"address":"erd123","timestamp":50000}]}}
 { "update" : { "_index":"tokens", "_id" : "TKN2-51234" } }
-{"script": {"source": "if (!ctx._source.containsKey('ownersHistory') || ctx._source.ownersHistory == null) {ctx._source.ownersHistory = [params.elem];} else {ctx._source.ownersHistory.removeIf(owner -> owner.address == params.elem.address && owner.timestamp == params.elem.timestamp && owner.timestampMs == params.elem.timestampMs);ctx._source.ownersHistory.add(params.elem);}ctx._source.currentOwner = params.owner;","lang": "painless","params": {"elem": {"address":"abde123456","timestamp":60000}, "owner": "abde123456"}},"upsert": {"name":"Token2","ticker":"TKN2","token":"TKN2-51234","issuer":"erd1231213123","currentOwner":"abde123456","numDecimals":0,"type":"NonFungibleESDT","timestamp":60000,"ownersHistory":[{"address":"abde123456","timestamp":60000}]}}
+{"script": {"source": "if (!ctx._source.containsKey('ownersHistory') || ctx._source.ownersHistory == null) {ctx._source.ownersHistory = [params.elem];} else {ctx._source.ownersHistory.removeIf(owner -> owner.address == params.elem.address && ((params.elem.txHash != null && owner.txHash == params.elem.txHash) || (owner.txHash == null && owner.timestamp == params.elem.timestamp && owner.timestampMs == params.elem.timestampMs)));ctx._source.ownersHistory.add(params.elem);}ctx._source.currentOwner = params.owner;","lang": "painless","params": {"elem": {"txHash":"6831","address":"abde123456","timestamp":60000}, "owner": "abde123456"}},"upsert": {"name":"Token2","ticker":"TKN2","token":"TKN2-51234","issuer":"erd1231213123","currentOwner":"abde123456","numDecimals":0,"type":"NonFungibleESDT","timestamp":60000,"ownersHistory":[{"txHash":"6831","address":"abde123456","timestamp":60000}]}}
 `
 	require.Equal(t, expectedRes, buffSlice.Buffers()[0].String())
 }
