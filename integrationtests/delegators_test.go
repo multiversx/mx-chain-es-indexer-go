@@ -207,36 +207,41 @@ func TestUnDelegatesWithTheSameFundKeyAreKept(t *testing.T) {
 	// the fund key is the same for both undelegations, but they are two distinct operations of the delegator
 	fundKey := []byte("3")
 	totalDelegation := bigValue("100000000000000000000")
-	unDelegate := func(txHash string, value *big.Int) *outport.TransactionPool {
-		return &outport.TransactionPool{
-			Logs: []*transaction.LogData{
-				{
-					TxHash: hex.EncodeToString([]byte(txHash)),
-					Log: &transaction.Log{
-						Address: decodeAddress("erd1qqqqqqqqqqqqqqqpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqhllllsajxzat"),
-						Events: []*transaction.Event{
-							{
-								Address:    decodeAddress(address1),
-								Identifier: []byte("unDelegate"),
-								Topics:     [][]byte{value.Bytes(), totalDelegation.Bytes(), big.NewInt(10).Bytes(), totalDelegation.Bytes(), fundKey},
-							},
-						},
+	unDelegateLog := func(txHash string, value *big.Int) *transaction.LogData {
+		return &transaction.LogData{
+			TxHash: hex.EncodeToString([]byte(txHash)),
+			Log: &transaction.Log{
+				Address: decodeAddress("erd1qqqqqqqqqqqqqqqpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqhllllsajxzat"),
+				Events: []*transaction.Event{
+					{
+						Address:    decodeAddress(address1),
+						Identifier: []byte("unDelegate"),
+						Topics:     [][]byte{value.Bytes(), totalDelegation.Bytes(), big.NewInt(10).Bytes(), totalDelegation.Bytes(), fundKey},
 					},
 				},
 			},
 		}
 	}
 
-	firstPool := unDelegate("u1", bigValue("50000000000000000000"))
+	firstPool := &outport.TransactionPool{
+		Logs: []*transaction.LogData{unDelegateLog("u1", bigValue("50000000000000000000"))},
+	}
 	err = esProc.SaveTransactions(createOutportBlockWithHeader(body, header, firstPool, nil, testNumOfShards))
 	require.Nil(t, err)
 
+	// two undelegations of the same value in the same block: they have the same fund key, value and timestamp,
+	// but they are distinct operations, so both of them should be kept
 	header.TimeStamp = 6020
-	secondPool := unDelegate("u2", bigValue("25000000000000000000"))
+	secondPool := &outport.TransactionPool{
+		Logs: []*transaction.LogData{
+			unDelegateLog("u2", bigValue("25000000000000000000")),
+			unDelegateLog("u3", bigValue("25000000000000000000")),
+		},
+	}
 	err = esProc.SaveTransactions(createOutportBlockWithHeader(body, header, secondPool, nil, testNumOfShards))
 	require.Nil(t, err)
 
-	// the same block is indexed again: its undelegation is still kept only once
+	// the same block is indexed again: its undelegations are still kept only once
 	err = esProc.SaveTransactions(createOutportBlockWithHeader(body, header, secondPool, nil, testNumOfShards))
 	require.Nil(t, err)
 
@@ -261,5 +266,5 @@ func TestUnDelegatesWithTheSameFundKeyAreKept(t *testing.T) {
 			values = append(values, entry.Value)
 		}
 	}
-	require.Equal(t, []string{"50000000000000000000", "25000000000000000000"}, values)
+	require.Equal(t, []string{"50000000000000000000", "25000000000000000000", "25000000000000000000"}, values)
 }

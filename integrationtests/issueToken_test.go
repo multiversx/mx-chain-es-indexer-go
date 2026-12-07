@@ -250,3 +250,76 @@ func TestIssueTokenAndTransferOwnershipMoreTimesInTheSameBlock(t *testing.T) {
 		require.JSONEq(t, readExpectedResult("./testdata/issueToken/token-after-more-transfer-ownership-same-block.json"), string(genericResponse.Docs[0].Source))
 	}
 }
+
+func TestIssueTokenAndTransferOwnershipBackToIssuerInTheSameBlock(t *testing.T) {
+	setLogLevelDebug()
+
+	esClient, err := createESClient(esURL)
+	require.Nil(t, err)
+
+	esProc, err := CreateElasticProcessor(esClient)
+	require.Nil(t, err)
+
+	body := &dataBlock.Body{}
+	header := &dataBlock.Header{
+		Round:     50,
+		TimeStamp: 5040,
+		ShardID:   core.MetachainShardId,
+	}
+
+	address1 := "erd1v7e552pz9py4hv6raan0c4jflez3e6csdmzcgrncg0qrnk4tywvsqx0h5j"
+	address2 := "erd1acjlnuhkd8773sqhmw85r0ur4lcyuqgm0n69h9ttxh0gwxtuuzxq4lckh6"
+	transferOwnershipLog := func(txHash string, currentOwner string, newOwner string) *transaction.LogData {
+		return &transaction.LogData{
+			TxHash: hex.EncodeToString([]byte(txHash)),
+			Log: &transaction.Log{
+				Address: decodeAddress(currentOwner),
+				Events: []*transaction.Event{
+					{
+						Address:    decodeAddress(currentOwner),
+						Identifier: []byte("transferOwnership"),
+						Topics:     [][]byte{[]byte("BACK-abcd"), []byte("back-token"), []byte("BACK"), []byte(core.SemiFungibleESDT), decodeAddress(newOwner)},
+					},
+				},
+			},
+		}
+	}
+
+	// the token is issued and the ownership is transferred address1 -> address2 -> address1 in the same block:
+	// the issuance entry and the last transfer have the same owner and timestamp, but both of them should be kept
+	pool := &outport.TransactionPool{
+		Logs: []*transaction.LogData{
+			{
+				TxHash: hex.EncodeToString([]byte("h1")),
+				Log: &transaction.Log{
+					Address: decodeAddress(address1),
+					Events: []*transaction.Event{
+						{
+							Address:    decodeAddress(address1),
+							Identifier: []byte("issueSemiFungible"),
+							Topics:     [][]byte{[]byte("BACK-abcd"), []byte("back-token"), []byte("BACK"), []byte(core.SemiFungibleESDT), big.NewInt(18).Bytes()},
+						},
+					},
+				},
+			},
+			transferOwnershipLog("h2", address1, address2),
+			transferOwnershipLog("h3", address2, address1),
+		},
+	}
+
+	ids := []string{"BACK-abcd"}
+	genericResponse := &GenericResponse{}
+	// index the same block twice: the history should be the same after each indexing
+	for i := 0; i < 2; i++ {
+		err = esProc.SaveTransactions(createOutportBlockWithHeader(body, header, pool, nil, testNumOfShards))
+		require.Nil(t, err)
+
+		err = esClient.DoMultiGet(context.Background(), ids, indexerdata.TokensIndex, true, genericResponse)
+		require.Nil(t, err)
+		require.JSONEq(t, readExpectedResult("./testdata/issueToken/token-after-transfer-ownership-back-to-issuer.json"), string(genericResponse.Docs[0].Source))
+
+		err = esClient.DoMultiGet(context.Background(), ids, indexerdata.ESDTsIndex, true, genericResponse)
+		require.Nil(t, err)
+		require.JSONEq(t, readExpectedResult("./testdata/issueToken/token-after-transfer-ownership-back-to-issuer.json"), string(genericResponse.Docs[0].Source))
+	}
+}

@@ -45,3 +45,18 @@ func newLogsData(
 
 	return ld
 }
+
+// addDelegator adds the delegator from an event of the block. A delegator can have more events in the same block
+// (the delegation contract merges all the undelegations of an epoch in the same fund, so they have the same fund key):
+// the events are processed in order, so the state of the delegator is taken from the latest event, while the
+// undelegations and the withdrawals of all the events are kept
+func (ld *logsData) addDelegator(delegator *data.Delegator) {
+	key := delegator.Address + delegator.Contract
+	previous, found := ld.delegators[key]
+	if found {
+		delegator.UnDelegateInfo = append(previous.UnDelegateInfo, delegator.UnDelegateInfo...)
+		delegator.WithdrawFundIDs = append(previous.WithdrawFundIDs, delegator.WithdrawFundIDs...)
+	}
+
+	ld.delegators[key] = delegator
+}

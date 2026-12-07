@@ -1,6 +1,7 @@
 package logsevents
 
 import (
+	"bytes"
 	"unicode"
 
 	"github.com/multiversx/mx-chain-core-go/core"
@@ -13,7 +14,6 @@ const (
 	esdtPropertiesStartIndex    = 2
 	minTopicsPropertiesAndRoles = 4
 	upgradePropertiesEvent      = "upgradeProperties"
-	esdtModuleAccount           = "erd1qqqqqqqqqqqqqqqpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzllls8a5w6u"
 )
 
 type esdtPropertiesProc struct {
@@ -101,9 +101,9 @@ func (epp *esdtPropertiesProc) extractDataNFTCreateRoleTransfer(args *argsProces
 }
 
 func (epp *esdtPropertiesProc) extractTokenProperties(args *argsProcessEvent) argOutputProcessEvent {
-	addrBech := epp.pubKeyConverter.SilentEncode(args.logAddress, log)
-
-	if addrBech != esdtModuleAccount {
+	// only the ESDT system smart contract can upgrade the token properties. The raw address is compared, so the check
+	// does not depend on the address prefix of the configured converter
+	if !bytes.Equal(args.logAddress, core.ESDTSCAddress) {
 		return argOutputProcessEvent{
 			processed: true,
 		}

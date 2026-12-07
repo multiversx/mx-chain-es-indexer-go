@@ -80,13 +80,6 @@ func newBech32PubkeyConverterForTest(t *testing.T) core.PubkeyConverter {
 	return conv
 }
 
-func TestEsdtModuleAccountMatchesESDTSystemSCAddress(t *testing.T) {
-	t.Parallel()
-
-	conv := newBech32PubkeyConverterForTest(t)
-	require.Equal(t, esdtModuleAccount, conv.SilentEncode(core.ESDTSCAddress, log))
-}
-
 func TestEsdtPropertiesProcUpgradeProperties(t *testing.T) {
 	t.Parallel()
 
@@ -111,6 +104,38 @@ func TestEsdtPropertiesProcUpgradeProperties(t *testing.T) {
 			Properties: map[string]bool{
 				"canMint": true,
 				"canBurn": false,
+			},
+		},
+	}
+	require.Equal(t, expected, tokenRolesAndProperties.GetAllTokensWithProperties())
+}
+
+func TestEsdtPropertiesProcUpgradePropertiesWithOtherAddressPrefix(t *testing.T) {
+	t.Parallel()
+
+	// the ESDT system smart contract is recognized whatever the address prefix of the converter is
+	conv, err := pubkeyConverter.NewBech32PubkeyConverter(32, "test")
+	require.Nil(t, err)
+	esdtPropProc := newEsdtPropertiesProcessor(conv)
+
+	event := &transaction.Event{
+		Address:    []byte("addr"),
+		Identifier: []byte(upgradePropertiesEvent),
+		Topics:     [][]byte{[]byte("MYTOKEN-abcd"), big.NewInt(0).Bytes(), []byte("canMint"), []byte("true")},
+	}
+
+	tokenRolesAndProperties := tokeninfo.NewTokenRolesAndProperties()
+	esdtPropProc.processEvent(&argsProcessEvent{
+		event:                   event,
+		logAddress:              core.ESDTSCAddress,
+		tokenRolesAndProperties: tokenRolesAndProperties,
+	})
+
+	expected := []*tokeninfo.PropertiesData{
+		{
+			Token: "MYTOKEN-abcd",
+			Properties: map[string]bool{
+				"canMint": true,
 			},
 		},
 	}
