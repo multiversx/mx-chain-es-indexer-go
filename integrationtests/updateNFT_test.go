@@ -38,7 +38,7 @@ func TestNFTAddURIsCapsLegacyAndIncomingLists(t *testing.T) {
 	require.NoError(t, blockCreators.Add(core.ShardHeaderV1, dataBlock.NewEmptyHeaderCreator()))
 	dataIndexer, err := indexerdata.NewDataIndexer(indexerdata.ArgDataIndexer{
 		HeaderMarshaller: &marshal.GogoProtoMarshalizer{},
-		ElasticProcessor: esProc,
+		DataProcessor:    esProc,
 		BlockContainer:   blockCreators,
 	})
 	require.NoError(t, err)
