@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"testing"
 
@@ -15,9 +16,108 @@ import (
 	"github.com/multiversx/mx-chain-core-go/data/esdt"
 	"github.com/multiversx/mx-chain-core-go/data/outport"
 	"github.com/multiversx/mx-chain-core-go/data/transaction"
+	"github.com/multiversx/mx-chain-core-go/marshal"
+	"github.com/multiversx/mx-chain-es-indexer-go/metrics"
 	indexerdata "github.com/multiversx/mx-chain-es-indexer-go/process/dataindexer"
+	"github.com/multiversx/mx-chain-es-indexer-go/process/wsindexer"
 	"github.com/stretchr/testify/require"
 )
+
+func TestNFTAddURIsCapsLegacyAndIncomingLists(t *testing.T) {
+	const (
+		collection   = "URILIMIT-abcdef"
+		tokenID      = collection + "-01"
+		indexedLimit = 256
+	)
+
+	esClient, err := createESClient(esURL)
+	require.NoError(t, err)
+	esProc, err := CreateElasticProcessor(esClient)
+	require.NoError(t, err)
+	blockCreators := dataBlock.NewEmptyBlockCreatorsContainer()
+	require.NoError(t, blockCreators.Add(core.ShardHeaderV1, dataBlock.NewEmptyHeaderCreator()))
+	dataIndexer, err := indexerdata.NewDataIndexer(indexerdata.ArgDataIndexer{
+		HeaderMarshaller: &marshal.GogoProtoMarshalizer{},
+		ElasticProcessor: esProc,
+		BlockContainer:   blockCreators,
+	})
+	require.NoError(t, err)
+	jsonMarshaller := &marshal.JsonMarshalizer{}
+	indexer, err := wsindexer.NewIndexer(wsindexer.ArgsIndexer{
+		Marshaller:    jsonMarshaller,
+		DataIndexer:   dataIndexer,
+		StatusMetrics: metrics.NewStatusMetrics(),
+	})
+	require.NoError(t, err)
+
+	storedURIs := make([][]byte, 0, 6000)
+	firstStoredURIs := make([][]byte, 0, indexedLimit)
+	incomingURIs := make([][]byte, 0, 3000)
+	for i := range 3000 {
+		stored := []byte(fmt.Sprintf("https://example.test/stored/%d", i))
+		storedURIs = append(storedURIs, stored, stored)
+		if i < indexedLimit {
+			firstStoredURIs = append(firstStoredURIs, stored)
+		}
+		incomingURIs = append(incomingURIs, []byte(fmt.Sprintf("https://example.test/incoming/%d", i)))
+	}
+
+	for _, tc := range []struct {
+		name   string
+		stored [][]byte
+		want   [][]byte
+	}{
+		{
+			name:   "legacy list already exceeds cap",
+			stored: storedURIs,
+			want:   firstStoredURIs,
+		},
+		{
+			name:   "incoming URIs fill remaining slots",
+			stored: storedURIs[:2],
+			want:   append([][]byte{storedURIs[0]}, incomingURIs[:indexedLimit-1]...),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			serialized, err := json.Marshal(map[string]any{"data": map[string]any{"uris": tc.stored}})
+			require.NoError(t, err)
+			bulk := bytes.NewBufferString(fmt.Sprintf(
+				"{\"index\":{\"_index\":\"tokens\",\"_id\":%q}}\n%s\n", tokenID, serialized,
+			))
+			require.NoError(t, esClient.DoBulkRequest(ctx, bulk, ""))
+
+			address := decodeAddress("erd1w7jyzuj6cv4ngw8luhlkakatjpmjh3ql95lmxphd3vssc4vpymks6k5th7")
+			event := &transaction.Event{
+				Address:    address,
+				Identifier: []byte(core.BuiltInFunctionESDTNFTAddURI),
+				Topics:     append([][]byte{[]byte(collection), {1}, nil}, incomingURIs...),
+			}
+			pool := &outport.TransactionPool{Logs: []*transaction.LogData{{
+				TxHash: "add-uri-regression",
+				Log:    &transaction.Log{Address: address, Events: []*transaction.Event{event}},
+			}}}
+			header := &dataBlock.Header{Round: 51, TimeStamp: 5041, ShardID: 1}
+			block := createOutportBlockWithHeader(&dataBlock.Body{}, header, pool, nil, testNumOfShards)
+			block.BlockData.HeaderType = string(core.ShardHeaderV1)
+			block.BlockData.HeaderBytes, err = header.Marshal()
+			require.NoError(t, err)
+			block.BlockData.HeaderHash = []byte("add-uri-regression")
+			payload, err := jsonMarshaller.Marshal(block.OutportBlock)
+			require.NoError(t, err)
+			require.NoError(t, indexer.ProcessPayload(payload, outport.TopicSaveBlock, 1))
+
+			response := &GenericResponse{}
+			require.NoError(t, esClient.DoMultiGet(ctx, []string{tokenID}, indexerdata.TokensIndex, true, response))
+			require.Len(t, response.Docs, 1)
+			var indexed struct {
+				Data struct{ URIs [][]byte }
+			}
+			require.NoError(t, json.Unmarshal(response.Docs[0].Source, &indexed))
+			require.Equal(t, tc.want, indexed.Data.URIs)
+		})
+	}
+}
 
 func TestNFTUpdateMetadata(t *testing.T) {
 	setLogLevelDebug()

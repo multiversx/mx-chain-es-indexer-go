@@ -11,6 +11,8 @@ import (
 )
 
 const (
+	maxIndexedNFTURIs = 256
+
 	ipfsURL            = "https://ipfs.io/ipfs/"
 	ipfsNoSecurePrefix = "ipfs://"
 	dwebPrefixURL      = "https://dweb.link/ipfs"
@@ -25,11 +27,7 @@ func PrepareTokenMetaData(tokenMetadata *alteredAccount.TokenMetaData) *data.Tok
 		return nil
 	}
 
-	var uris [][]byte
-	for _, uri := range tokenMetadata.URIs {
-		truncatedURI := TruncateFieldIfExceedsMaxLengthBase64(string(uri))
-		uris = append(uris, []byte(truncatedURI))
-	}
+	uris := prepareNFTURIs(tokenMetadata.URIs)
 
 	tags := ExtractTagsFromAttributes(tokenMetadata.Attributes)
 	attributes := TruncateFieldIfExceedsMaxLengthBase64(string(tokenMetadata.Attributes))
@@ -42,9 +40,28 @@ func PrepareTokenMetaData(tokenMetadata *alteredAccount.TokenMetaData) *data.Tok
 		Attributes:         []byte(attributes),
 		Tags:               TruncateSliceElementsIfExceedsMaxLength(tags),
 		MetaData:           ExtractMetaDataFromAttributes(tokenMetadata.Attributes),
-		NonEmptyURIs:       nonEmptyURIs(tokenMetadata.URIs),
-		WhiteListedStorage: whiteListedStorage(tokenMetadata.URIs),
+		NonEmptyURIs:       nonEmptyURIs(uris),
+		WhiteListedStorage: whiteListedStorage(uris),
 	}
+}
+
+func prepareNFTURIs(uris [][]byte) [][]byte {
+	var result [][]byte
+	seen := make(map[string]struct{})
+	for _, uri := range uris {
+		normalized := TruncateFieldIfExceedsMaxLengthBase64(string(uri))
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+
+		seen[normalized] = struct{}{}
+		result = append(result, []byte(normalized))
+		if len(result) == maxIndexedNFTURIs {
+			break
+		}
+	}
+
+	return result
 }
 
 // the hash is indexed base64 encoded, in a keyword field, the same as the attributes and the URIs
@@ -170,39 +187,34 @@ func PrepareNFTUpdateData(buffSlice *data.BufferSlice, updateNFTData []*data.NFT
 			FormatPainlessSource(codeToExecute), base64Attr, JsonEscape(newMetadata), marshalizedTags),
 		)
 		if len(nftUpdate.URIsToAdd) != 0 {
-			uris := make([]string, 0, len(nftUpdate.URIsToAdd))
-			for _, uri := range nftUpdate.URIsToAdd {
-				uris = append(uris, base64.StdEncoding.EncodeToString(uri))
-			}
-			marshalizedURIS, err := json.Marshal(TruncateSliceElementsIfExceedsMaxLength(uris))
+			uris := prepareNFTURIs(nftUpdate.URIsToAdd)
+			marshalizedURIS, err := json.Marshal(uris)
 			if err != nil {
 				return err
 			}
 
 			codeToExecute = `
-				if (ctx._source.containsKey('data')) {
-					if ((!ctx._source.data.containsKey('uris')) || (params.set)) {
-						ctx._source.data.uris = params.uris;
-					} else {
-						int i;
-						for ( i = 0; i < params.uris.length; i++) {
-							boolean found = false;
-							int j;
-							for ( j = 0; j < ctx._source.data.uris.length; j++) {
-								if ( params.uris.get(i) == ctx._source.data.uris.get(j) ) {
-									found = true;
-									break
-								}
-							}
-							if ( !found ) {
-								ctx._source.data.uris.add(params.uris.get(i))
-							}
+				if (ctx._source.data != null) {
+					Set uniqueURIs = new LinkedHashSet();
+					if (!params.set && ctx._source.data.uris != null) {
+						uniqueURIs.addAll(ctx._source.data.uris);
+					}
+					uniqueURIs.addAll(params.uris);
+
+					List uris = new ArrayList();
+					boolean nonEmptyURIs = false;
+					for (String uri : uniqueURIs) {
+						uris.add(uri);
+						nonEmptyURIs = nonEmptyURIs || !uri.isEmpty();
+						if (uris.size() == params.limit) {
+							break;
 						}
 					}
-					ctx._source.data.nonEmptyURIs = true;
+					ctx._source.data.uris = uris;
+					ctx._source.data.nonEmptyURIs = nonEmptyURIs;
 				}
 `
-			serializedData = []byte(fmt.Sprintf(`{"script": {"source": "%s","lang": "painless","params": {"uris": %s, "set":%t}},"upsert": {}}`, FormatPainlessSource(codeToExecute), marshalizedURIS, nftUpdate.SetURIs))
+			serializedData = []byte(fmt.Sprintf(`{"script": {"source": "%s","lang": "painless","params": {"uris": %s, "set":%t, "limit":%d}},"upsert": {}}`, FormatPainlessSource(codeToExecute), marshalizedURIS, nftUpdate.SetURIs, maxIndexedNFTURIs))
 		}
 
 		err := buffSlice.PutData(metaData, serializedData)

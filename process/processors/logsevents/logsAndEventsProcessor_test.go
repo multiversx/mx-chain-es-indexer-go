@@ -388,3 +388,53 @@ func TestHexEncodeSlice(t *testing.T) {
 	require.Equal(t, []string{""}, hexEncodeSlice([][]byte{big.NewInt(0).Bytes()}))
 	require.Equal(t, []string{"61", "62"}, hexEncodeSlice([][]byte{[]byte("a"), []byte("b")}))
 }
+
+func TestLogsAndEventsProcessor_ExtractDataFromLogsMoreDelegatorEventsInTheSameBlock(t *testing.T) {
+	t.Parallel()
+
+	delegatorEvent := func(txHash string, identifier string, topics ...[]byte) *transaction.LogData {
+		return &transaction.LogData{
+			TxHash: hex.EncodeToString([]byte(txHash)),
+			Log: &transaction.Log{
+				Address: []byte("contract"),
+				Events: []*transaction.Event{
+					{
+						Address:    []byte("addr"),
+						Identifier: []byte(identifier),
+						Topics:     topics,
+					},
+				},
+			},
+		}
+	}
+	value := func(v int64) []byte {
+		return big.NewInt(v).Bytes()
+	}
+
+	// the delegation contract merges the undelegations of an epoch in the same fund, so both undelegations
+	// have the same fund key and, in this case, the same value
+	logsAndEvents := []*transaction.LogData{
+		delegatorEvent("h1", delegateFunc, value(1000), value(1000), value(1), value(1000)),
+		delegatorEvent("h2", unDelegateFunc, value(100), value(900), value(1), value(900), []byte("f1")),
+		delegatorEvent("h3", unDelegateFunc, value(100), value(800), value(1), value(800), []byte("f1")),
+		delegatorEvent("h4", withdrawFunc, value(50), value(800), value(1), value(800), []byte("false"), []byte("f0")),
+	}
+
+	proc, _ := NewLogsAndEventsProcessor(createMockArgs())
+	resLogs := proc.ExtractDataFromLogs(logsAndEvents, &data.PreparedResults{}, core.MetachainShardId, 3, 1000000)
+
+	require.Len(t, resLogs.Delegators, 1)
+	delegator := resLogs.Delegators["61646472636f6e7472616374"]
+	require.NotNil(t, delegator)
+
+	// the state of the delegator comes from the latest event, while all the undelegations and withdrawals are kept
+	require.Equal(t, "800", delegator.ActiveStake)
+	require.False(t, delegator.ShouldDelete)
+	require.Equal(t, []string{hex.EncodeToString([]byte("f0"))}, delegator.WithdrawFundIDs)
+	require.Len(t, delegator.UnDelegateInfo, 2)
+	for _, unDelegate := range delegator.UnDelegateInfo {
+		require.Equal(t, hex.EncodeToString([]byte("f1")), unDelegate.ID)
+		require.Equal(t, "100", unDelegate.Value)
+		require.Equal(t, uint64(1000000), unDelegate.TimestampMs)
+	}
+}

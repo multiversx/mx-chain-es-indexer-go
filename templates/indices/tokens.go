@@ -80,6 +80,9 @@ var Tokens = Object{
 							"type":   "date",
 							"format": "epoch_second",
 						},
+						"txHash": Object{
+							"type": "keyword",
+						},
 					},
 				},
 				"properties": Object{

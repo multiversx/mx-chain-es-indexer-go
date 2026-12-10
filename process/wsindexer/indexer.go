@@ -3,6 +3,7 @@ package wsindexer
 import (
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"time"
 
 	"github.com/multiversx/mx-chain-core-go/core/check"
@@ -70,7 +71,14 @@ func (i *indexer) initActionsMap() {
 }
 
 // ProcessPayload will proces the provided payload based on the topic
-func (i *indexer) ProcessPayload(payload []byte, topic string, version uint32) error {
+func (i *indexer) ProcessPayload(payload []byte, topic string, version uint32) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("panic processing payload for topic %q: %v", topic, recovered)
+			log.Error("indexer.ProcessPayload: recovered panic", "topic", topic, "version", version, "error", err, "stack", string(debug.Stack()))
+		}
+	}()
+
 	if version != 1 {
 		log.Warn("received a payload with a different version", "version", version)
 	}
@@ -81,23 +89,24 @@ func (i *indexer) ProcessPayload(payload []byte, topic string, version uint32) e
 		return nil
 	}
 
-	shardID, err := i.getShardID(payload)
-	if err != nil {
-		log.Warn("indexer.ProcessPayload: cannot get shardID from payload", "error", err)
+	shardID, shardErr := i.getShardID(payload)
+	if shardErr != nil {
+		log.Warn("indexer.ProcessPayload: cannot get shardID from payload", "error", shardErr)
 	}
 
 	start := time.Now()
+	completed := false
+	defer func() {
+		i.statusMetrics.AddIndexingData(metrics.ArgsAddIndexingData{
+			GotError:   !completed || err != nil,
+			MessageLen: uint64(len(payload)),
+			Topic:      fmt.Sprintf("%s_%d", topic, shardID),
+			Duration:   time.Since(start),
+		})
+	}()
+
 	err = payloadTypeAction(payload)
-	duration := time.Since(start)
-
-	topicKey := fmt.Sprintf("%s_%d", topic, shardID)
-	i.statusMetrics.AddIndexingData(metrics.ArgsAddIndexingData{
-		GotError:   err != nil,
-		MessageLen: uint64(len(payload)),
-		Topic:      topicKey,
-		Duration:   duration,
-	})
-
+	completed = true
 	return err
 }
 

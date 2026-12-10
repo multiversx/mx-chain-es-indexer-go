@@ -60,10 +60,11 @@ func TestIssueESDTProcessor_TransferOwnership(t *testing.T) {
 		Topics:     [][]byte{[]byte("MYTOKEN-abcd"), []byte("my-token"), []byte("MYTOKEN"), []byte(core.NonFungibleESDT), []byte("newOwner")},
 	}
 	args := &argsProcessEvent{
-		timestamp:   1234,
-		timestampMs: 1234000,
-		event:       event,
-		selfShardID: core.MetachainShardId,
+		txHashHexEncoded: "6831",
+		timestamp:        1234,
+		timestampMs:      1234000,
+		event:            event,
+		selfShardID:      core.MetachainShardId,
 	}
 
 	res := esdtIssueProc.processEvent(args)
@@ -79,6 +80,7 @@ func TestIssueESDTProcessor_TransferOwnership(t *testing.T) {
 		CurrentOwner: "6e65774f776e6572",
 		OwnersHistory: []*data.OwnerData{
 			{
+				TxHash:      "6831",
 				Address:     "6e65774f776e6572",
 				Timestamp:   1234,
 				TimestampMs: 1234000,
