@@ -65,12 +65,8 @@ func (lep *logsAndEventsProcessor) prepareSerializedDelegator(delegator *data.De
 	}
 
 	meta := []byte(fmt.Sprintf(`{ "update" : { "_index":"%s", "_id" : "%s" } }%s`, index, converters.JsonEscape(id), "\n"))
-	if delegator.UnDelegateInfo != nil {
-		serializedData, err := prepareSerializedDataForUnDelegate(delegator, delegatorSerialized)
-		return meta, serializedData, err
-	}
-	if delegator.WithdrawFundIDs != nil {
-		serializedData, err := prepareSerializedDataForWithdrawal(delegator, delegatorSerialized)
+	if len(delegator.UnDelegateInfo) > 0 || len(delegator.WithdrawFundIDs) > 0 {
+		serializedData, err := prepareSerializedDataForFunds(delegator, delegatorSerialized)
 		return meta, serializedData, err
 	}
 
@@ -99,79 +95,58 @@ func prepareSerializedDataForDelegator(delegatorSerialized []byte) []byte {
 	return []byte(serializedDataStr)
 }
 
-func prepareSerializedDataForUnDelegate(delegator *data.Delegator, delegatorSerialized []byte) ([]byte, error) {
-	unDelegateInfoSerialized, err := json.Marshal(delegator.UnDelegateInfo)
+func prepareSerializedDataForFunds(delegator *data.Delegator, delegatorSerialized []byte) ([]byte, error) {
+	unDelegates := delegator.UnDelegateInfo
+	if unDelegates == nil {
+		unDelegates = make([]*data.UnDelegate, 0)
+	}
+	unDelegatesSerialized, err := json.Marshal(unDelegates)
 	if err != nil {
 		return nil, err
 	}
 
+	withdrawIds := delegator.WithdrawFundIDs
+	if withdrawIds == nil {
+		withdrawIds = make([]string, 0)
+	}
+	withdrawIdsSerialized, err := json.Marshal(withdrawIds)
+	if err != nil {
+		return nil, err
+	}
+
+	// the undelegations of a block do not have an identifier of their own (the delegation contract merges all the
+	// undelegations of an epoch in the same fund, so more of them can have the same fund key, value and timestamp),
+	// so the script replaces all the undelegations of the block: the script gives the same result if the same block
+	// is indexed more than once and keeps all the undelegations of the block
 	codeToExecute := `
 		if ('create' == ctx.op) {
-			ctx._source = params.delegator
+			ctx._source = params.delegator;
 		} else {
+			ctx._source.activeStake = params.delegator.activeStake;
+			ctx._source.activeStakeNum = params.delegator.activeStakeNum;
+			ctx._source.timestamp = params.delegator.timestamp;
+			ctx._source.timestampMs = params.delegator.timestampMs;
+		}
+		if (params.unDelegates.size() > 0) {
 			if (!ctx._source.containsKey('unDelegateInfo') || ctx._source.unDelegateInfo == null) {
-				ctx._source.unDelegateInfo = [params.unDelegate];
-			} else {
-				if (params.unDelegate.id != null && params.unDelegate.id != '') {
-					ctx._source.unDelegateInfo.removeIf(info -> info.id == params.unDelegate.id);
-				}
-				ctx._source.unDelegateInfo.add(params.unDelegate);
+				ctx._source.unDelegateInfo = new ArrayList();
 			}
-
-			ctx._source.activeStake = params.delegator.activeStake;
-			ctx._source.activeStakeNum = params.delegator.activeStakeNum;
-			ctx._source.timestamp = params.delegator.timestamp;
-			ctx._source.timestampMs = params.delegator.timestampMs;
+			ctx._source.unDelegateInfo.removeIf(info -> info.timestampMs == params.timestampMs);
+			ctx._source.unDelegateInfo.addAll(params.unDelegates);
+		}
+		if (params.withdrawIds.size() > 0 && ctx._source.containsKey('unDelegateInfo') && ctx._source.unDelegateInfo != null) {
+			ctx._source.unDelegateInfo.removeIf(info -> params.withdrawIds.contains(info.id));
+			if (ctx._source.unDelegateInfo.size() == 0) {
+				ctx._source.remove('unDelegateInfo');
+			}
 		}
 `
 	serializedDataStr := fmt.Sprintf(`{"scripted_upsert": true, "script": {`+
 		`"source": "%s",`+
 		`"lang": "painless",`+
-		`"params": { "delegator": %s, "unDelegate": %s }},`+
+		`"params": { "delegator": %s, "timestampMs": %d, "unDelegates": %s, "withdrawIds": %s }},`+
 		`"upsert": {}}`,
-		converters.FormatPainlessSource(codeToExecute), string(delegatorSerialized), string(unDelegateInfoSerialized),
-	)
-
-	return []byte(serializedDataStr), nil
-}
-
-func prepareSerializedDataForWithdrawal(delegator *data.Delegator, delegatorSerialized []byte) ([]byte, error) {
-	withdrawFundIDsSerialized, err := json.Marshal(delegator.WithdrawFundIDs)
-	if err != nil {
-		return nil, err
-	}
-
-	codeToExecute := `
-		if ('create' == ctx.op) {
-			ctx._source = params.delegator
-		} else {
-			if (!ctx._source.containsKey('unDelegateInfo')) {
-				return
-			} else {
-				Iterator itr = ctx._source.unDelegateInfo.iterator();
-				while (itr.hasNext()) {
-					HashMap unDelegate = itr.next();
-					for (int j = 0; j < params.withdrawIds.length; j++) {
-					  if (unDelegate.id == params.withdrawIds[j]) {
-						itr.remove();
-					  }
-					}
-				}
-				if (ctx._source.unDelegateInfo.length == 0) {ctx._source.remove('unDelegateInfo')}
-			}
-
-			ctx._source.activeStake = params.delegator.activeStake;
-			ctx._source.activeStakeNum = params.delegator.activeStakeNum;
-			ctx._source.timestamp = params.delegator.timestamp;
-			ctx._source.timestampMs = params.delegator.timestampMs;
-		}
-`
-	serializedDataStr := fmt.Sprintf(`{"scripted_upsert": true, "script": {`+
-		`"source": "%s",`+
-		`"lang": "painless",`+
-		`"params": { "delegator": %s, "withdrawIds": %s }},`+
-		`"upsert": {}}`,
-		converters.FormatPainlessSource(codeToExecute), string(delegatorSerialized), string(withdrawFundIDsSerialized),
+		converters.FormatPainlessSource(codeToExecute), string(delegatorSerialized), delegator.TimestampMs, string(unDelegatesSerialized), string(withdrawIdsSerialized),
 	)
 
 	return []byte(serializedDataStr), nil

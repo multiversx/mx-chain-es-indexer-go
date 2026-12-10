@@ -40,7 +40,7 @@ func TestIssueTokenAndSetRole(t *testing.T) {
 			{
 				TxHash: hex.EncodeToString([]byte("h1")),
 				Log: &transaction.Log{
-					Address: decodeAddress(address1),
+					Address: core.ESDTSCAddress,
 					Events: []*transaction.Event{
 						{
 							Address:    decodeAddress(address1),

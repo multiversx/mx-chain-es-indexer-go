@@ -60,6 +60,25 @@ test1{operation="requests_errors",shardID="0",errorCode="400"} 1
 `, prometheusMetrics)
 }
 
+func TestStatusMetrics_GetMetricsReturnsIndependentSnapshot(t *testing.T) {
+	t.Parallel()
+
+	handler := NewStatusMetrics()
+	args := ArgsAddIndexingData{Topic: "test_0", StatusCode: http.StatusBadRequest}
+	handler.AddIndexingData(args)
+
+	snapshot := handler.GetMetrics()[args.Topic]
+	handler.AddIndexingData(args)
+
+	require.EqualValues(t, 1, snapshot.OperationsCount)
+	require.EqualValues(t, 1, snapshot.ErrorsCount[http.StatusBadRequest])
+
+	snapshot.ErrorsCount[http.StatusBadRequest] = 0
+	current := handler.GetMetrics()[args.Topic]
+	require.EqualValues(t, 2, current.OperationsCount)
+	require.EqualValues(t, 2, current.ErrorsCount[http.StatusBadRequest])
+}
+
 func TestCamelCaseToSnakeCase(t *testing.T) {
 	t.Parallel()
 

@@ -76,8 +76,11 @@ func (ei *elasticOutput) addTokenType(tokensData []*data.TokenInfo, index string
 		ctxWithValue := context.WithValue(context.Background(), request.ContextKey, request.ExtendTopicWithShardID(request.GetTopic, shardID))
 		query := fmt.Sprintf(`{"query": {"bool": {"must": [{"match": {"token": {"query": "%s","operator": "AND"}}}],"must_not":[{"exists": {"field": "type"}}]}}}`, td.Token)
 		resultsCount, err := ei.elasticClient.DoCountRequest(ctxWithValue, index, []byte(query))
-		if err != nil || resultsCount == 0 {
+		if err != nil {
 			return err
+		}
+		if resultsCount == 0 {
+			continue
 		}
 
 		ctxWithValue = context.WithValue(context.Background(), request.ContextKey, request.ExtendTopicWithShardID(request.ScrollTopic, shardID))
