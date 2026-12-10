@@ -38,6 +38,9 @@
               "type":   "date",
               "index": false,
               "format": "epoch_millis"
+            },
+            "txHash": {
+              "type": "keyword"
             }
           }
         },

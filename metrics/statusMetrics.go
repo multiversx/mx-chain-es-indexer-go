@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"bytes"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -56,19 +57,24 @@ func (sm *statusMetrics) AddIndexingData(args ArgsAddIndexingData) {
 	}
 }
 
-// GetMetrics returns the metrics map
+// GetMetrics returns a snapshot of the current metrics.
 func (sm *statusMetrics) GetMetrics() map[string]*request.MetricsResponse {
 	sm.mut.RLock()
 	defer sm.mut.RUnlock()
 
-	return sm.getAllUnprotected()
+	snapshot := make(map[string]*request.MetricsResponse, len(sm.metrics))
+	for topic, current := range sm.metrics {
+		copied := *current
+		copied.ErrorsCount = maps.Clone(current.ErrorsCount)
+		snapshot[topic] = &copied
+	}
+
+	return snapshot
 }
 
 // GetMetricsForPrometheus returns the metrics in a prometheus format
 func (sm *statusMetrics) GetMetricsForPrometheus() string {
-	sm.mut.RLock()
-	metrics := sm.getAllUnprotected()
-	sm.mut.RUnlock()
+	metrics := sm.GetMetrics()
 
 	stringBuilder := strings.Builder{}
 
@@ -84,15 +90,6 @@ func (sm *statusMetrics) GetMetricsForPrometheus() string {
 	promMetricsOutput := stringBuilder.String()
 
 	return promMetricsOutput
-}
-
-func (sm *statusMetrics) getAllUnprotected() map[string]*request.MetricsResponse {
-	newMap := make(map[string]*request.MetricsResponse)
-	for key, value := range sm.metrics {
-		newMap[key] = value
-	}
-
-	return newMap
 }
 
 // IsInterfaceNil returns true if there is no value under the interface

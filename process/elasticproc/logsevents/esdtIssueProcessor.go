@@ -111,6 +111,9 @@ func (eip *esdtIssueProcessor) processEvent(args *argsProcessEvent) argOutputPro
 		tokenInfo.TransferOwnership = true
 		tokenInfo.CurrentOwner = newOwner
 		tokenInfo.OwnersHistory[0].Address = newOwner
+		// the transaction hash identifies the entry in the owners history, because more ownership transfers
+		// of the same token can happen in the same block (with the same timestamp)
+		tokenInfo.OwnersHistory[0].TxHash = args.txHashHexEncoded
 	}
 
 	return argOutputProcessEvent{

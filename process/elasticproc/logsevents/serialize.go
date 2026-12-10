@@ -102,9 +102,12 @@ func (*logsAndEventsProcessor) SerializeChangeOwnerOperations(changeOwnerOperati
 			return
 		} else {
 			ctx._source.currentOwner = params.ownerData.address;
-			if (!ctx._source.containsKey('owners')) {
+			if (!ctx._source.containsKey('owners') || ctx._source.owners == null) {
 				ctx._source.owners = [params.ownerData];
 			} else {
+				if (params.ownerData.txHash != null && params.ownerData.txHash != '') {
+					ctx._source.owners.removeIf(owner -> owner.txHash == params.ownerData.txHash);
+				}
 				ctx._source.owners.add(params.ownerData);
 			}
 		}
@@ -165,10 +168,19 @@ func serializeDeploy(deployInfo *data.ScDeployInfo) ([]byte, error) {
 		return nil, errPrepareU
 	}
 
+	// the script has to give the same result if the same block is indexed more than once:
+	// the deploy transaction is never added as an upgrade and an upgrade is kept only once
 	codeToExecute := `
-		if (!ctx._source.containsKey('upgrades')) {
+		boolean hasTxHash = params.elem.upgradeTxHash != null && params.elem.upgradeTxHash != '';
+		if (hasTxHash && ctx._source.deployTxHash == params.elem.upgradeTxHash) {
+			return;
+		}
+		if (!ctx._source.containsKey('upgrades') || ctx._source.upgrades == null) {
 			ctx._source.upgrades = [params.elem];
 		} else {
+			if (hasTxHash) {
+				ctx._source.upgrades.removeIf(upgrade -> upgrade.upgradeTxHash == params.elem.upgradeTxHash);
+			}
 			ctx._source.upgrades.add(params.elem);
 		}
 `
@@ -264,13 +276,31 @@ func serializeTokenTransferOwnership(tokenData *data.TokenInfo, index string) ([
 		return nil, nil, err
 	}
 
+	// the script has to give the same result if the same block is indexed more than once, so an entry is identified
+	// by the transaction hash and the new owner (the timestamp is not enough, because more ownership transfers of the same
+	// token can happen in the same block). An entry indexed before the transaction hash was stored has no transaction hash,
+	// so it is replaced if it has the same owner and timestamp. The issuance entry (always the first one) has no transaction
+	// hash either, so it is never replaced: the ownership can be transferred back to the issuer in the same block as the issuance
 	codeToExecute := `
-		if (!ctx._source.containsKey('ownersHistory')) {
-			ctx._source.ownersHistory = [params.elem]
+		if (!ctx._source.containsKey('ownersHistory') || ctx._source.ownersHistory == null) {
+			ctx._source.ownersHistory = [params.elem];
 		} else {
-			ctx._source.ownersHistory.add(params.elem)
+			List history = ctx._source.ownersHistory;
+			for (int i = history.size() - 1; i >= 0; i--) {
+				def owner = history.get(i);
+				if (owner.address != params.elem.address) {
+					continue;
+				}
+				boolean sameTx = params.elem.txHash != null && owner.txHash == params.elem.txHash;
+				boolean isIssuance = i == 0 && owner.address == ctx._source.issuer && owner.timestamp == ctx._source.timestamp && owner.timestampMs == ctx._source.timestampMs;
+				boolean legacySameBlock = !isIssuance && owner.txHash == null && owner.timestamp == params.elem.timestamp && owner.timestampMs == params.elem.timestampMs;
+				if (sameTx || legacySameBlock) {
+					history.remove(i);
+				}
+			}
+			history.add(params.elem);
 		}
-		ctx._source.currentOwner = params.owner
+		ctx._source.currentOwner = params.owner;
 `
 	serializedDataStr := fmt.Sprintf(`{"script": {`+
 		`"source": "%s",`+

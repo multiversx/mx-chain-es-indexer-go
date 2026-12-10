@@ -1,6 +1,7 @@
 package logsevents
 
 import (
+	"bytes"
 	"unicode"
 
 	"github.com/multiversx/mx-chain-core-go/core"
@@ -100,8 +101,23 @@ func (epp *esdtPropertiesProc) extractDataNFTCreateRoleTransfer(args *argsProces
 }
 
 func (epp *esdtPropertiesProc) extractTokenProperties(args *argsProcessEvent) argOutputProcessEvent {
+	// only the ESDT system smart contract can upgrade the token properties. The raw address is compared, so the check
+	// does not depend on the address prefix of the configured converter
+	if !bytes.Equal(args.logAddress, core.ESDTSCAddress) {
+		return argOutputProcessEvent{
+			processed: true,
+		}
+	}
+
 	topics := args.event.GetTopics()
 	properties := topics[esdtPropertiesStartIndex:]
+	// the properties are pairs of name and value: an event with a missing value is malformed and is ignored
+	if len(properties)%propertyPairStep != 0 {
+		return argOutputProcessEvent{
+			processed: true,
+		}
+	}
+
 	propertiesMap := make(map[string]bool)
 	for i := 0; i < len(properties); i += propertyPairStep {
 		property := string(properties[i])

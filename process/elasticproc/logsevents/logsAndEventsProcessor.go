@@ -165,7 +165,7 @@ func (lep *logsAndEventsProcessor) processEvent(lgData *logsData, logHashHexEnco
 			lgData.tokensInfo = append(lgData.tokensInfo, res.tokenInfo)
 		}
 		if res.delegator != nil {
-			lgData.delegators[res.delegator.Address+res.delegator.Contract] = res.delegator
+			lgData.addDelegator(res.delegator)
 		}
 		if res.updatePropNFT != nil {
 			lgData.nftsDataUpdates = append(lgData.nftsDataUpdates, res.updatePropNFT)

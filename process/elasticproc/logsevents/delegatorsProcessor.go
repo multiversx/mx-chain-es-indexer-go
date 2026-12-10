@@ -120,12 +120,14 @@ func (dp *delegatorsProc) processEvent(args *argsProcessEvent) argOutputProcessE
 				"undelegated value", unDelegateValue, "hash", args.txHashHexEncoded, "error", errUn)
 		}
 
-		delegator.UnDelegateInfo = &data.UnDelegate{
-			Timestamp:   args.timestamp,
-			TimestampMs: args.timestampMs,
-			Value:       unDelegateValue.String(),
-			ValueNum:    unDelegatedValueNum,
-			ID:          hex.EncodeToString(topics[4]),
+		delegator.UnDelegateInfo = []*data.UnDelegate{
+			{
+				Timestamp:   args.timestamp,
+				TimestampMs: args.timestampMs,
+				Value:       unDelegateValue.String(),
+				ValueNum:    unDelegatedValueNum,
+				ID:          hex.EncodeToString(topics[4]),
+			},
 		}
 	}
 
