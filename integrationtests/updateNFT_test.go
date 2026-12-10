@@ -102,7 +102,8 @@ func TestNFTAddURIsCapsLegacyAndIncomingLists(t *testing.T) {
 			block.BlockData.HeaderType = string(core.ShardHeaderV1)
 			block.BlockData.HeaderBytes, err = header.Marshal()
 			require.NoError(t, err)
-			block.BlockData.HeaderHash = []byte("add-uri-regression")
+			// a distinct hash per case: a block with an already saved hash is skipped by the data processor
+			block.BlockData.HeaderHash = []byte("add-uri-regression-" + tc.name)
 			payload, err := jsonMarshaller.Marshal(block.OutportBlock)
 			require.NoError(t, err)
 			require.NoError(t, indexer.ProcessPayload(payload, outport.TopicSaveBlock, 1))
