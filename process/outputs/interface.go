@@ -5,7 +5,7 @@ import (
 	"github.com/multiversx/mx-chain-es-indexer-go/data"
 )
 
-// Output defines a destination for the data prepared by the indexer (for example Elasticsearch or RabbitMQ)
+// Output defines a destination for the data prepared by the indexer (for example Elasticsearch)
 type Output interface {
 	SaveHeader(outportBlockWithHeader *outport.OutportBlockWithHeader) error
 	SaveMiniblocks(outportBlockWithHeader *outport.OutportBlockWithHeader) error

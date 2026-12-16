@@ -11,7 +11,7 @@ import (
 )
 
 // DataProcessor defines the interface for the component that prepares the data received from the node
-// and hands it to the outputs (for example Elasticsearch or RabbitMQ)
+// and hands it to the outputs (for example Elasticsearch)
 type DataProcessor interface {
 	SaveHeader(outportBlockWithHeader *outport.OutportBlockWithHeader) error
 	SaveMiniblocks(outportBlockWithHeader *outport.OutportBlockWithHeader) error

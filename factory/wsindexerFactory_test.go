@@ -4,8 +4,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/multiversx/mx-chain-es-indexer-go/config"
-	"github.com/multiversx/mx-chain-es-indexer-go/process/outputs/rabbitmq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,70 +21,6 @@ func TestPrepareIndices(t *testing.T) {
 
 	res = prepareIndices(available, disabled)
 	require.Equal(t, []string{"index1", "index2"}, res)
-}
-
-func createRabbitClusterConfig(url string) config.ClusterConfig {
-	clusterCfg := config.ClusterConfig{}
-	clusterCfg.Config.WebSocket.BlockingAckOnError = true
-	clusterCfg.Config.RabbitMQ = config.RabbitMQConfig{
-		Enabled:         true,
-		URL:             url,
-		BlocksExchange:  config.RabbitMQExchangeConfig{Name: "blocks", Type: "fanout"},
-		RevertsExchange: config.RabbitMQExchangeConfig{Name: "reverts", Type: "fanout"},
-	}
-
-	return clusterCfg
-}
-
-func TestCreateExtraOutputs(t *testing.T) {
-	t.Parallel()
-
-	// nothing listens on this port
-	unreachableURL := "amqp://guest:guest@127.0.0.1:1"
-
-	t.Run("RabbitMQ disabled: no extra outputs", func(t *testing.T) {
-		t.Parallel()
-
-		extraOutputs, err := createExtraOutputs(config.ClusterConfig{}, nil)
-		require.Nil(t, err)
-		require.Empty(t, extraOutputs)
-	})
-	t.Run("invalid url", func(t *testing.T) {
-		t.Parallel()
-
-		extraOutputs, err := createExtraOutputs(createRabbitClusterConfig("http://localhost"), nil)
-		require.Nil(t, extraOutputs)
-		require.Equal(t, rabbitmq.ErrInvalidURL, err)
-	})
-	t.Run("invalid exchange", func(t *testing.T) {
-		t.Parallel()
-
-		clusterCfg := createRabbitClusterConfig(unreachableURL)
-		clusterCfg.Config.RabbitMQ.RevertsExchange.Name = ""
-		extraOutputs, err := createExtraOutputs(clusterCfg, nil)
-		require.Nil(t, extraOutputs)
-		require.Equal(t, rabbitmq.ErrInvalidExchangeName, err)
-	})
-	t.Run("the server cannot be reached: the indexer cannot start if a publish error should fail the block", func(t *testing.T) {
-		t.Parallel()
-
-		extraOutputs, err := createExtraOutputs(createRabbitClusterConfig(unreachableURL), nil)
-		require.Nil(t, extraOutputs)
-		require.True(t, errors.Is(err, rabbitmq.ErrNotConnected))
-		require.NotContains(t, err.Error(), "guest:guest")
-	})
-	t.Run("the server cannot be reached: the indexer starts if the errors are only logged", func(t *testing.T) {
-		t.Parallel()
-
-		clusterCfg := createRabbitClusterConfig(unreachableURL)
-		clusterCfg.Config.RabbitMQ.ContinueOnError = true
-		extraOutputs, err := createExtraOutputs(clusterCfg, nil)
-		require.Nil(t, err)
-		require.Len(t, extraOutputs, 1)
-		require.Equal(t, "rabbitmq", extraOutputs[0].Name)
-		require.True(t, extraOutputs[0].ContinueOnError)
-		require.Nil(t, extraOutputs[0].Output.Close())
-	})
 }
 
 type closerStub struct {
