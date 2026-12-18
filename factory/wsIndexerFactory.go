@@ -1,6 +1,8 @@
 package factory
 
 import (
+	"errors"
+
 	"github.com/multiversx/mx-chain-communication-go/websocket/data"
 	factoryHost "github.com/multiversx/mx-chain-communication-go/websocket/factory"
 	"github.com/multiversx/mx-chain-core-go/core/pubkeyConverter"
@@ -15,6 +17,22 @@ import (
 )
 
 var log = logger.GetOrCreate("elasticindexer")
+
+// wsClientWithIndexer closes the indexer (and all its outputs) when a client mode web socket host is closed
+type wsClientWithIndexer struct {
+	wsindexer.WSClient
+	indexer interface {
+		Close() error
+	}
+}
+
+// Close closes the web socket host and the indexer
+func (w *wsClientWithIndexer) Close() error {
+	errHost := w.WSClient.Close()
+	errIndexer := w.indexer.Close()
+
+	return errors.Join(errHost, errIndexer)
+}
 
 // CreateWsIndexer will create a new instance of wsindexer.WSClient
 func CreateWsIndexer(
@@ -55,7 +73,15 @@ func CreateWsIndexer(
 		return nil, err
 	}
 
-	return host, nil
+	// the server host already closes its payload handler (the indexer), the client host does not
+	if clusterCfg.Config.WebSocket.Mode != data.ModeClient {
+		return host, nil
+	}
+
+	return &wsClientWithIndexer{
+		WSClient: host,
+		indexer:  indexer,
+	}, nil
 }
 
 func createDataIndexer(
