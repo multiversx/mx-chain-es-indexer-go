@@ -18,8 +18,7 @@ import (
 
 var log = logger.GetOrCreate("elasticindexer")
 
-// wsClientWithIndexer closes the indexer (and all its outputs) when the web socket host is closed.
-// The web socket host closes the indexer only if it is started in the server mode
+// wsClientWithIndexer closes the indexer (and all its outputs) when a client mode web socket host is closed
 type wsClientWithIndexer struct {
 	wsindexer.WSClient
 	indexer interface {
@@ -72,6 +71,11 @@ func CreateWsIndexer(
 	err = host.SetPayloadHandler(indexer)
 	if err != nil {
 		return nil, err
+	}
+
+	// the server host already closes its payload handler (the indexer), the client host does not
+	if clusterCfg.Config.WebSocket.Mode != data.ModeClient {
+		return host, nil
 	}
 
 	return &wsClientWithIndexer{

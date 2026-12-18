@@ -30,7 +30,6 @@ var log = logger.GetOrCreate("indexer/factory")
 // new instances
 type ArgsIndexerFactory struct {
 	Enabled                  bool
-	ImportDB                 bool
 	Denomination             int
 	BulkRequestMaxSize       int
 	NumWritesInParallel      int
@@ -102,7 +101,6 @@ func createDataProcessor(args ArgsIndexerFactory) (dataindexer.DataProcessor, er
 		Denomination:             args.Denomination,
 		EnabledIndexes:           args.EnabledIndexes,
 		BulkRequestMaxSize:       args.BulkRequestMaxSize,
-		ImportDB:                 args.ImportDB,
 		Version:                  args.Version,
 		EnableEpochsConfig:       args.EnableEpochsConfig,
 		UseTemplatesFromFiles:    args.UseTemplatesFromFiles,

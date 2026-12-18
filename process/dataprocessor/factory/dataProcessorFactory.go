@@ -36,7 +36,6 @@ type ArgDataProcessorFactory struct {
 	Denomination             int
 	BulkRequestMaxSize       int
 	NumWritesInParallel      int
-	ImportDB                 bool
 	EnableEpochsConfig       config.EnableEpochsConfig
 	UseTemplatesFromFiles    bool
 	ConfigPath               string

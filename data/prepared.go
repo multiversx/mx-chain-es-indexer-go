@@ -7,7 +7,9 @@ import (
 )
 
 // PreparedBlock holds the data prepared from a block received from the node.
-// The data is prepared only once and then it is handed to every output, the outputs should not change it
+// The data is prepared only once and then it is handed to every output, in order.
+// The elastic output changes it: it sets the type, current owner and metadata of the tokens from Logs.Tokens and
+// Logs.TokensSupply and resets the upgrades and owners of Logs.ScDeploys, so the outputs after it see these changes
 type PreparedBlock struct {
 	OutportBlock *outport.OutportBlockWithHeader
 	// Units holds the data of the header followed by the data of every execution result from the header
